@@ -27,4 +27,15 @@ impl Storage for FsStorage {
 
         Ok(fs::write(file, contents)?)
     }
+
+    fn delete(&self, path: PathBuf) -> Result<(), Error> {
+        let file = self.path.join(path);
+
+        let metadata = fs::symlink_metadata(file.clone())?;
+        if metadata.is_dir() {
+            Ok(fs::remove_dir_all(file)?)
+        } else {
+            Ok(fs::remove_file(file)?)
+        }
+    }
 }

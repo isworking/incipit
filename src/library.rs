@@ -36,18 +36,24 @@ impl Library {
         Library { storage }
     }
 
-    pub fn save_book(&self, manifest: BookManifest) -> Result<(), Error> {
+    fn read_index(&self) -> Result<BookIndex, Error> {
         let index_file = Path::new("books").join("index.json");
 
         let index_json = self.storage.read(index_file.clone());
 
-        let mut index = match index_json {
-            Ok(i) => serde_json::from_slice(&i)?,
-            Err(_) => BookIndex {
+        match index_json {
+            Ok(i) => Ok(serde_json::from_slice(&i)?),
+            Err(_) => Ok(BookIndex {
                 version: 1,
                 books: Vec::new(),
-            },
-        };
+            }),
+        }
+    }
+
+    pub fn save_book(&self, manifest: BookManifest) -> Result<(), Error> {
+        let index_file = Path::new("books").join("index.json");
+
+        let mut index = self.read_index()?;
 
         if let Some(book) = index.books.iter_mut().find(|b| b.id == manifest.id) {
             *book = BookEntry {
@@ -84,18 +90,38 @@ impl Library {
         Ok(serde_json::from_slice(&json)?)
     }
 
-    pub fn list_books(&self) -> Result<Vec<BookEntry>, Error> {
+    pub fn delete_book(&self, book_id: Uuid) -> Result<(), Error> {
+        let book_dir = Path::new("books").join(book_id.to_string());
+
+        // A missing book is treated as already deleted.
+        if let Err(err) = self.storage.delete(book_dir) {
+            if !matches!(
+                &err,
+                Error::IO(io_err) if io_err.kind() == std::io::ErrorKind::NotFound
+            ) {
+                return Err(err);
+            }
+        }
+
         let index_file = Path::new("books").join("index.json");
 
-        let index_json = self.storage.read(index_file.clone());
-
-        let index = match index_json {
-            Ok(i) => serde_json::from_slice(&i)?,
-            Err(_) => BookIndex {
-                version: 1,
-                books: Vec::new(),
-            },
+        let index = match self.storage.read(index_file.clone()) {
+            Ok(json) => serde_json::from_slice::<BookIndex>(&json)?,
+            Err(_) => return Ok(()),
         };
+
+        let index = BookIndex {
+            version: index.version,
+            books: index.books.into_iter().filter(|b| b.id != book_id).collect(),
+        };
+
+        self.storage.write(index_file, &serde_json::to_vec(&index)?)?;
+
+        Ok(())
+    }
+
+    pub fn list_books(&self) -> Result<Vec<BookEntry>, Error> {
+        let index = self.read_index()?;
 
         Ok(index.books)
     }
