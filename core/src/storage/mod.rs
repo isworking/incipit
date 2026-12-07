@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 pub use crate::error;
 
-pub trait Storage {
+pub trait Storage: Send + Sync {
     fn read(&self, path: PathBuf) -> Result<Vec<u8>, error::Error>;
     fn write(&self, path: PathBuf, data: &[u8]) -> Result<(), error::Error>;
     fn delete(&self, path: PathBuf) -> Result<(), error::Error>;

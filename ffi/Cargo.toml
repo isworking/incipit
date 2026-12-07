@@ -1,0 +1,26 @@
+[package]
+name = "incipit-ffi"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[lib]
+crate-type = ["lib", "cdylib"]
+
+[dependencies]
+incipit = { path = "../core" }
+serde_json = "1"
+thiserror = "2"
+uniffi = "0.29"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+zip = "8"
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+
+[features]
+# `cargo build --features bindgen-cli` builds the binding generator binary.
+bindgen-cli = ["uniffi/cli"]

@@ -4,7 +4,6 @@ use std::sync::Arc;
 use incipit::library::{BookIndex, BookQuery, Library, SortKey};
 use incipit::model::book::BookManifest;
 use incipit::model::user::{ReadingStatus, UserData};
-use incipit::storage::Storage;
 use incipit::storage::fs::FsStorage;
 
 fn temp_library() -> (Library, PathBuf) {
