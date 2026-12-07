@@ -14,7 +14,7 @@ semantics.
 
 ```
 <library>/
-  .incipit.lock                 advisory lock file (transient, see below)
+  .inci.lock                    advisory lock file (transient, see below)
   library.json              library root: { version, name, created_at }
   books/
     index.json              DERIVED cache — always rebuildable
@@ -110,9 +110,16 @@ documents keyed by volume-root-relative path, in spine order as imported.
   so an object lives as long as any book uses it.
 - Import verifies digests before storing (`save_objects`).
 
+## Naming
+
+The product word is **Incipit**; machine-facing names use the short form
+**`.inci`**: the default library directory is `~/.inci`, the lock file is
+`.inci.lock`, and the future single-file container carries the `.incipit`
+extension when a human sees the filename.
+
 ## Concurrency
 
-`.incipit.lock` is an advisory lock created exclusively at `Library::open` and
+`.inci.lock` is an advisory lock created exclusively at `Library::open` and
 removed on drop. It prevents two incipit processes from mutating the same
 library concurrently. It is **not** crash-proof: after a hard kill the file
 may remain and must be deleted by hand. (A future version may embed a PID

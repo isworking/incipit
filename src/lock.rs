@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use crate::error::Error;
 
 /// An advisory lock on a library root, held for the lifetime of a
-/// `Library`. The lock is a `.incipit.lock` file created exclusively at open
+/// `Library`. The lock is a `.inci.lock` file created exclusively at open
 /// time and removed on drop.
 ///
 /// It is advisory in the strong sense: it prevents two *incipit* processes
@@ -20,7 +20,7 @@ impl LockGuard {
     pub fn acquire(root: &Path) -> Result<Self, Error> {
         std::fs::create_dir_all(root)?;
 
-        let path = root.join(".incipit.lock");
+        let path = root.join(".inci.lock");
 
         match OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(mut file) => {

@@ -5,7 +5,7 @@ use incipit::{epub::parser::import_epub, error::Error, library::Library, storage
 fn main() -> Result<(), Error> {
     let path = std::env::args().nth(1).expect("usage: inspect_epub <file.epub>");
 
-    let storage = FsStorage::new(PathBuf::from(env::var("HOME")?).join(".incipit_storage"));
+    let storage = FsStorage::new(PathBuf::from(env::var("HOME")?).join(".inci"));
     let library = Library::open(Arc::new(storage))?;
 
     let bundle = import_epub(&path)?;
