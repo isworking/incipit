@@ -1,6 +1,6 @@
 #[cfg(test)]
 mod tests {
-    use ath_core::epub::container::*;
+    use incipit::epub::container::*;
 
     #[test]
     fn finds_opf_path() {

@@ -5,10 +5,10 @@ use std::path::{Path, PathBuf};
 use crate::error::Error;
 
 /// An advisory lock on a library root, held for the lifetime of a
-/// `Library`. The lock is a `.ath.lock` file created exclusively at open
+/// `Library`. The lock is a `.incipit.lock` file created exclusively at open
 /// time and removed on drop.
 ///
-/// It is advisory in the strong sense: it prevents two *ath_core* processes
+/// It is advisory in the strong sense: it prevents two *incipit* processes
 /// from opening the same library simultaneously, and nothing else. It is
 /// not a crash-proof journal lock — after a hard kill the file may remain
 /// and must be removed by hand (see FORMAT.md).
@@ -20,7 +20,7 @@ impl LockGuard {
     pub fn acquire(root: &Path) -> Result<Self, Error> {
         std::fs::create_dir_all(root)?;
 
-        let path = root.join(".ath.lock");
+        let path = root.join(".incipit.lock");
 
         match OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(mut file) => {

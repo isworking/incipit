@@ -1,10 +1,10 @@
-# Athenaeum (`ath_core`)
+# Athenaeum (`incipit`)
 
-Athenaeum is an ebook library storage format: the content-addressed,
+Incipit is an ebook library storage format: the content-addressed,
 metadata-rich library layer that EPUB lacks, with none of the decades of
 legacy (and no XML manifests).
 
-This is the Rust implementation, `ath_core`. It provides:
+This is the Rust implementation, `incipit`. It provides:
 
 - **Content-addressed object store** — SHA-256 keyed, deduplicated, with
   `verify()` and `gc()`

@@ -1,12 +1,12 @@
-# The Athenaeum Storage Format (v2)
+# The Incipit Storage Format (v2)
 
-Athenaeum is an ebook library storage format: the content-addressed,
+Incipit is an ebook library storage format: the content-addressed,
 metadata-rich library layer that EPUB lacks and the clean data model that
-Calibre's `metadata.db` never had. This document specifies `ath_core`'s
+Calibre's `metadata.db` never had. This document specifies `incipit`'s
 on-disk format. Everything here is implemented and tested; nothing is
 aspirational.
 
-A library is a **directory**. A future single-file container (`.ath`) will
+A library is a **directory**. A future single-file container (`.incipit`) will
 be a zstd-compressed archive of exactly this directory, with identical
 semantics.
 
@@ -14,7 +14,7 @@ semantics.
 
 ```
 <library>/
-  .ath.lock                 advisory lock file (transient, see below)
+  .incipit.lock                 advisory lock file (transient, see below)
   library.json              library root: { version, name, created_at }
   books/
     index.json              DERIVED cache — always rebuildable
@@ -112,8 +112,8 @@ documents keyed by volume-root-relative path, in spine order as imported.
 
 ## Concurrency
 
-`.ath.lock` is an advisory lock created exclusively at `Library::open` and
-removed on drop. It prevents two ath_core processes from mutating the same
+`.incipit.lock` is an advisory lock created exclusively at `Library::open` and
+removed on drop. It prevents two incipit processes from mutating the same
 library concurrently. It is **not** crash-proof: after a hard kill the file
 may remain and must be deleted by hand. (A future version may embed a PID
 and expiry check.)

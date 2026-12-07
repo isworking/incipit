@@ -2,16 +2,16 @@ use std::io::{Cursor, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use ath_core::digest::Digest;
-use ath_core::epub::parser::import_epub;
-use ath_core::export::export_book;
-use ath_core::library::Library;
-use ath_core::model::book::IdentifierKind;
-use ath_core::storage::fs::FsStorage;
+use incipit::digest::Digest;
+use incipit::epub::parser::import_epub;
+use incipit::export::export_book;
+use incipit::library::Library;
+use incipit::model::book::IdentifierKind;
+use incipit::storage::fs::FsStorage;
 use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
 fn temp_dir() -> PathBuf {
-    std::env::temp_dir().join(format!("ath-core-epub-{}", uuid::Uuid::new_v4()))
+    std::env::temp_dir().join(format!("incipit-epub-{}", uuid::Uuid::new_v4()))
 }
 
 fn write_zip(path: &PathBuf, entries: Vec<(&str, Vec<u8>)>) {

@@ -1,6 +1,6 @@
 #[cfg(test)]
 mod tests {
-    use ath_core::epub::opf::*;
+    use incipit::epub::opf::*;
 
     #[test]
     fn parses_basic_opf() {

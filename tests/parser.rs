@@ -1,6 +1,6 @@
 #[cfg(test)]
 mod tests {
-    use ath_core::epub::parser::get_chapter_title;
+    use incipit::epub::parser::get_chapter_title;
 
     #[test]
     fn extracts_first_heading() {

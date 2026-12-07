@@ -1,14 +1,14 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use ath_core::library::{BookIndex, BookQuery, Library, SortKey};
-use ath_core::model::book::BookManifest;
-use ath_core::model::user::{ReadingStatus, UserData};
-use ath_core::storage::Storage;
-use ath_core::storage::fs::FsStorage;
+use incipit::library::{BookIndex, BookQuery, Library, SortKey};
+use incipit::model::book::BookManifest;
+use incipit::model::user::{ReadingStatus, UserData};
+use incipit::storage::Storage;
+use incipit::storage::fs::FsStorage;
 
 fn temp_library() -> (Library, PathBuf) {
-    let path = std::env::temp_dir().join(format!("ath-core-test-{}", uuid::Uuid::new_v4()));
+    let path = std::env::temp_dir().join(format!("incipit-test-{}", uuid::Uuid::new_v4()));
 
     let library = Library::open(Arc::new(FsStorage::new(path.clone()))).unwrap();
 
@@ -93,13 +93,13 @@ fn queries_filter_and_sort() {
     let (library, path) = temp_library();
 
     let mut a = BookManifest::new("Dune".to_string());
-    a.series = Some(ath_core::model::book::SeriesRef::new("Dune Chronicles".into(), Some(1.0)));
+    a.series = Some(incipit::model::book::SeriesRef::new("Dune Chronicles".into(), Some(1.0)));
     a.tags = vec!["sci-fi".into()];
-    a.authors = vec![ath_core::model::book::Author::new("Frank Herbert".into())];
+    a.authors = vec![incipit::model::book::Author::new("Frank Herbert".into())];
 
     let mut b = BookManifest::new("Hyperion".to_string());
     b.tags = vec!["sci-fi".into()];
-    b.authors = vec![ath_core::model::book::Author::new("Dan Simmons".into())];
+    b.authors = vec![incipit::model::book::Author::new("Dan Simmons".into())];
 
     library.save_book(a).unwrap();
     library.save_book(b).unwrap();
@@ -171,7 +171,7 @@ fn user_data_is_separate_from_manifest() {
 fn object_store_verifies_and_gcs() {
     let (library, path) = temp_library();
 
-    let digest = ath_core::digest::Digest::of(b"cover bytes");
+    let digest = incipit::digest::Digest::of(b"cover bytes");
 
     library.save_object(digest.clone(), b"cover bytes").unwrap();
 
@@ -180,9 +180,9 @@ fn object_store_verifies_and_gcs() {
     assert!(library.verify().unwrap().is_empty());
 
     // A book that references the cover digest keeps it alive through gc.
-    use ath_core::epub::parser::ImportBundle;
-    use ath_core::model::asset::{AssetManifest, Contents};
-    use ath_core::model::volume::{ChapterEntry, VolumeManifest};
+    use incipit::epub::parser::ImportBundle;
+    use incipit::model::asset::{AssetManifest, Contents};
+    use incipit::model::volume::{ChapterEntry, VolumeManifest};
 
     let book = BookManifest::new("Dune".to_string());
     let mut volume = VolumeManifest::new("Dune".to_string(), None, None);
@@ -207,7 +207,7 @@ fn object_store_verifies_and_gcs() {
         .unwrap();
 
     // Unreferenced objects are collected.
-    let orphan = ath_core::digest::Digest::of(b"orphan");
+    let orphan = incipit::digest::Digest::of(b"orphan");
     library.save_object(orphan.clone(), b"orphan").unwrap();
 
     let removed = library.gc().unwrap();
@@ -231,9 +231,9 @@ fn object_store_verifies_and_gcs() {
 fn search_finds_chapter_text() {
     let (library, path) = temp_library();
 
-    use ath_core::epub::parser::ImportBundle;
-    use ath_core::model::asset::{AssetManifest, Contents};
-    use ath_core::model::volume::{ChapterEntry, VolumeManifest};
+    use incipit::epub::parser::ImportBundle;
+    use incipit::model::asset::{AssetManifest, Contents};
+    use incipit::model::volume::{ChapterEntry, VolumeManifest};
 
     let book = BookManifest::new("Dune".to_string());
     let mut volume = VolumeManifest::new("Dune".to_string(), None, None);
