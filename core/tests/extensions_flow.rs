@@ -207,3 +207,106 @@ fn compares_versions_numerically() {
 fn index_parsing_rejects_garbage() {
     assert!(fetch_index("http://127.0.0.1:1/none").is_err());
 }
+
+/// A bundle can be signed by a publisher key, and a host policy can require
+/// that signature before anything is installed.
+#[test]
+fn signature_gate_on_install() {
+    use incipit::extensions::{
+        SignatureScheme, SignatureStatus, SigningKeyPair, TrustStore, read_dir_files, sign_bundle,
+    };
+
+    let root = temp_root();
+    std::fs::create_dir_all(&root).unwrap();
+
+    let keypair = SigningKeyPair::generate(SignatureScheme::default()).unwrap();
+
+    let mut trust = TrustStore::default();
+    trust
+        .add(
+            "Test Publisher".into(),
+            keypair.scheme,
+            keypair.public_key_hex().unwrap(),
+        )
+        .unwrap();
+
+    // --- signed bundle installs -------------------------------------------
+    let src = scaffold(&root.join("signed"), "signed-ext", "Signed Backend").unwrap();
+    let files = read_dir_files(&src).unwrap();
+    let signature = sign_bundle(&files, &keypair);
+
+    std::fs::write(
+        src.join(incipit::extensions::SIG_FILE),
+        serde_json::to_vec_pretty(&signature).unwrap(),
+    )
+    .unwrap();
+
+    let signed_zip = zip_dir(&src, &root, "signed.zip");
+
+    let mut registry = ExtensionRegistry::load(&root.join("ext"), &root.join("state.json"))
+        .unwrap()
+        .with_trust(trust.clone());
+    registry.require_signature = true;
+
+    registry.install_zip(&signed_zip).unwrap();
+
+    assert!(matches!(
+        registry.signature_status("signed-ext"),
+        SignatureStatus::Signed { .. }
+    ));
+
+    // --- unsigned bundle is refused ---------------------------------------
+    let unsigned_zip = bundle(&root, "unsigned-ext", "1.0.0");
+
+    let err = registry.install_zip(&unsigned_zip).unwrap_err();
+
+    assert!(
+        format!("{err}").contains("unsigned"),
+        "expected an unsigned rejection, got: {err}"
+    );
+    assert!(!root.join("ext").join("unsigned-ext").exists());
+
+    // --- tampered bundle is refused ---------------------------------------
+    let tampered_src = scaffold(&root.join("tampered"), "tampered-ext", "Tampered").unwrap();
+    let files = read_dir_files(&tampered_src).unwrap();
+    let signature = sign_bundle(&files, &keypair);
+
+    std::fs::write(
+        tampered_src.join(incipit::extensions::SIG_FILE),
+        serde_json::to_vec_pretty(&signature).unwrap(),
+    )
+    .unwrap();
+
+    // Change a file after signing.
+    std::fs::write(tampered_src.join("README.md"), "swapped contents\n").unwrap();
+
+    let tampered_zip = zip_dir(&tampered_src, &root, "tampered.zip");
+
+    let err = registry.install_zip(&tampered_zip).unwrap_err();
+
+    assert!(
+        format!("{err}").contains("do not match"),
+        "expected a digest mismatch, got: {err}"
+    );
+
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+fn zip_dir(src: &PathBuf, root: &PathBuf, name: &str) -> PathBuf {
+    let zip_path = root.join(name);
+    let file = std::fs::File::create(&zip_path).unwrap();
+    let mut zip = zip::ZipWriter::new(file);
+
+    for entry in walk(src) {
+        let rel = entry.strip_prefix(src).unwrap().to_string_lossy().to_string();
+        let data = std::fs::read(&entry).unwrap();
+
+        zip.start_file(rel, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(&data).unwrap();
+    }
+
+    zip.finish().unwrap();
+
+    zip_path
+}

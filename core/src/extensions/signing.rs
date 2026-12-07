@@ -275,9 +275,7 @@ fn public_key_of(scheme: SignatureScheme, seed: &[u8]) -> Result<String, Error> 
 fn signing_key_mldsa(
     seed: &[u8; 32],
 ) -> Result<ml_dsa::SigningKey<ml_dsa::MlDsa65>, Error> {
-    use ml_dsa::{KeyInit, MlDsa65, SigningKey};
-
-    // Trait used below (ml_dsa re-exports it from the signature crates).
+    use ml_dsa::{MlDsa65, SigningKey};
 
     let key = ml_dsa::common::Key::<SigningKey<MlDsa65>>::clone_from_slice(seed);
 
@@ -314,8 +312,8 @@ fn sign_with(scheme: SignatureScheme, seed: &[u8], message: &[u8]) -> Result<Vec
         }
 
         SignatureScheme::EcdsaP384MlDsa65 => {
-            use ml_dsa::{SignatureEncoding, Signer};
-            use p384::ecdsa::{SigningKey, signature::Signer as _};
+            use ml_dsa::SignatureEncoding;
+            use p384::ecdsa::{SigningKey, signature::Signer};
 
             let classical = SigningKey::from_bytes((&seed48(seed)?).into())
                 .map_err(|e| Error::Config(format!("p384 key: {e}")))?;
@@ -424,7 +422,7 @@ fn verify_p384(public_key: &[u8], message: &[u8], signature: &[u8]) -> bool {
 }
 
 fn verify_mldsa(public_key: &[u8], message: &[u8], signature: &[u8]) -> bool {
-    use ml_dsa::{MlDsa65, SignatureEncoding, Verifier, VerifyingKey};
+    use ml_dsa::{MlDsa65, Verifier, VerifyingKey};
 
     if public_key.len() != MLDSA_PK_LEN {
         return false;

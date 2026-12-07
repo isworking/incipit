@@ -5,7 +5,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     error::Error,
-    extensions::manifest::{ExtensionManifest, is_safe_id},
+    extensions::{
+        manifest::{ExtensionManifest, is_safe_id},
+        signature_of_dir,
+        signing::{SignatureStatus, TrustStore},
+    },
     storage::builtin_extensions,
 };
 
@@ -38,6 +42,19 @@ pub struct ExtensionRegistry {
     dir: PathBuf,
     state_file: PathBuf,
     entries: Vec<InstalledExtension>,
+    pub trust: TrustStore,
+    /// When set, only bundles signed by a trusted publisher install.
+    pub require_signature: bool,
+}
+
+impl std::fmt::Debug for ExtensionRegistry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ExtensionRegistry")
+            .field("dir", &self.dir)
+            .field("entries", &self.entries.len())
+            .field("publishers", &self.trust.publishers.len())
+            .finish()
+    }
 }
 
 impl ExtensionRegistry {
@@ -46,6 +63,8 @@ impl ExtensionRegistry {
             dir: dir.to_path_buf(),
             state_file: state_file.to_path_buf(),
             entries: Vec::new(),
+            trust: TrustStore::default(),
+            require_signature: false,
         };
 
         registry.reload()?;
@@ -55,6 +74,40 @@ impl ExtensionRegistry {
 
     pub fn load_default() -> Result<Self, Error> {
         Self::load(&crate::paths::extensions_dir(), &crate::paths::extensions_state_file())
+    }
+
+    /// Uses a publisher trust store for signature checks.
+    pub fn with_trust(mut self, trust: TrustStore) -> Self {
+        self.trust = trust;
+        self
+    }
+
+    /// Hex key ids of trusted publishers.
+    pub fn trusted_publishers(&self) -> Vec<crate::extensions::Publisher> {
+        self.trust.publishers.clone()
+    }
+
+    /// Uses the host's trusted publisher list (`~/.inci/trusted-publishers.json`).
+    pub fn with_default_trust(mut self) -> Self {
+        self.trust = TrustStore::load_default();
+        self
+    }
+
+    /// Signature state of an installed extension, or of a directory before
+    /// installation (used to gate installs).
+    pub fn signature_status(&self, id: &str) -> SignatureStatus {
+        match self.entries.iter().find(|e| e.manifest.id == id) {
+            Some(entry) => signature_of_dir(&entry.path, &self.trust),
+            None => SignatureStatus::Unsigned,
+        }
+    }
+
+    /// Signature state for every extension this host can see.
+    pub fn signature_report(&self) -> Vec<(String, SignatureStatus)> {
+        self.entries
+            .iter()
+            .map(|entry| (entry.manifest.id.clone(), signature_of_dir(&entry.path, &self.trust)))
+            .collect()
     }
 
     /// Re-scans disk. Invalid on-disk manifests are skipped, not fatal.
@@ -218,14 +271,15 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("incipit-ext-{}", uuid::Uuid::new_v4()));
         let registry = ExtensionRegistry::load(&dir, &dir.join("state.json")).unwrap();
 
-        for id in ["memory", "fs", "s3", "github"] {
+        for id in ["memory", "fs"] {
             let ext = registry.get(id).unwrap_or_else(|| panic!("missing builtin {id}"));
             assert!(ext.builtin);
             assert!(ext.enabled);
         }
 
         assert!(registry.scheme_available("fs"));
-        assert!(registry.scheme_available("s3"));
+        assert!(registry.scheme_available("memory"));
+        assert!(!registry.scheme_available("s3"));
         assert!(!registry.scheme_available("webdav"));
     }
 
@@ -235,16 +289,18 @@ mod tests {
 
         let mut registry = ExtensionRegistry::load(&dir, &dir.join("state.json")).unwrap();
 
-        assert!(registry.scheme_available("s3"));
+        assert!(registry.scheme_available("memory"));
 
-        registry.set_enabled("s3", false).unwrap();
+        registry.set_enabled("memory", false).unwrap();
 
-        assert!(!registry.scheme_available("s3"));
+        assert!(!registry.scheme_available("memory"));
+
+        // fs stays available: it is the escape hatch and cannot be disabled.
         assert!(registry.scheme_available("fs"));
 
         // State survives a reload.
         let again = ExtensionRegistry::load(&dir, &dir.join("state.json")).unwrap();
-        assert!(!again.scheme_available("s3"));
+        assert!(!again.scheme_available("memory"));
 
         // And cannot be re-enabled if it does not exist.
         assert!(registry.set_enabled("nope", true).is_err());

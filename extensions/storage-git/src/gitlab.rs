@@ -8,7 +8,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::{error::Error, storage::Storage};
+use incipit::{error::Error, storage::Storage};
 
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct GitLabConfig {

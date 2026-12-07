@@ -127,6 +127,19 @@ impl ExtensionRegistry {
             }
         };
 
+        // Signature gate: a host policy can require a trusted publisher.
+        let status = crate::extensions::signature_of_dir(&staging, &self.trust);
+
+        if self.require_signature && !status.is_valid() {
+            let _ = std::fs::remove_dir_all(&staging);
+
+            return Err(Error::Extension(format!(
+                "extension '{}' rejected: {}",
+                manifest.id,
+                status.describe()
+            )));
+        }
+
         // Install next to the staging dir, replacing any previous version.
         let target = self.extensions_dir().join(&manifest.id);
 

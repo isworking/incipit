@@ -1,10 +1,6 @@
-pub mod forgejo;
 pub mod fs;
-pub mod github;
-pub mod gitlab;
 pub mod memory;
-pub mod s3;
-pub mod sigv4;
+pub mod registry;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -18,6 +14,8 @@ use crate::{
         manifest::{Capability, ConfigField, ExtensionManifest, FieldKind, Permission},
     },
 };
+
+pub use registry::{register_backend, registered_schemes};
 
 pub trait Storage: Send + Sync {
     fn read(&self, path: PathBuf) -> Result<Vec<u8>, error::Error>;
@@ -95,94 +93,6 @@ pub fn builtin_extensions() -> Vec<ExtensionManifest> {
                 None,
             )],
         },
-        ExtensionManifest {
-            id: "s3".into(),
-            name: "S3 / S3-compatible".into(),
-            version: "0.1.0".into(),
-            api_version: crate::extensions::API_VERSION,
-            description: "Amazon S3, MinIO, Cloudflare R2 and friends.".into(),
-            author: "Incipit".into(),
-            capabilities: vec![Capability::Storage {
-                scheme: "s3".into(),
-            }],
-            permissions: vec![Permission::Network {
-                hosts: vec!["*".into()],
-            }],
-            config: vec![
-                field("bucket", "Bucket", FieldKind::Text, true, false, None),
-                field("prefix", "Prefix", FieldKind::Text, false, false, None),
-                field("region", "Region", FieldKind::Text, false, false, Some("us-east-1")),
-                field("access_key", "Access key", FieldKind::Secret, true, true, None),
-                field("secret_key", "Secret key", FieldKind::Secret, true, true, None),
-                field("endpoint", "Custom endpoint", FieldKind::Text, false, false, None),
-                field("path_style", "Path-style addressing", FieldKind::Bool, false, false, Some("false")),
-            ],
-        },
-        ExtensionManifest {
-            id: "github".into(),
-            name: "GitHub Repository".into(),
-            version: "0.1.0".into(),
-            api_version: crate::extensions::API_VERSION,
-            description: "A library that lives in a GitHub repository, one commit per write.".into(),
-            author: "Incipit".into(),
-            capabilities: vec![Capability::Storage {
-                scheme: "github".into(),
-            }],
-            permissions: vec![Permission::Network {
-                hosts: vec!["api.github.com".into()],
-            }],
-            config: vec![
-                field("owner", "Owner", FieldKind::Text, true, false, None),
-                field("repo", "Repository", FieldKind::Text, true, false, None),
-                field("path", "Directory", FieldKind::Text, false, false, None),
-                field("branch", "Branch", FieldKind::Text, false, false, Some("main")),
-                field("token", "Token", FieldKind::Secret, true, true, Some("env:GITHUB_TOKEN")),
-            ],
-        },
-        ExtensionManifest {
-            id: "gitlab".into(),
-            name: "GitLab Project".into(),
-            version: "0.1.0".into(),
-            api_version: crate::extensions::API_VERSION,
-            description: "A library in a GitLab project (gitlab.com or self-hosted).".into(),
-            author: "Incipit".into(),
-            capabilities: vec![Capability::Storage {
-                scheme: "gitlab".into(),
-            }],
-            permissions: vec![Permission::Network {
-                hosts: vec!["gitlab.com".into(), "*".into()],
-            }],
-            config: vec![
-                field("owner", "Namespace", FieldKind::Text, true, false, None),
-                field("repo", "Project", FieldKind::Text, true, false, None),
-                field("path", "Directory", FieldKind::Text, false, false, None),
-                field("branch", "Branch", FieldKind::Text, false, false, Some("main")),
-                field("base_url", "Instance URL", FieldKind::Text, false, false, Some("https://gitlab.com")),
-                field("token", "Token", FieldKind::Secret, true, true, Some("env:GITLAB_TOKEN")),
-            ],
-        },
-        ExtensionManifest {
-            id: "codeberg".into(),
-            name: "Codeberg / Forgejo".into(),
-            version: "0.1.0".into(),
-            api_version: crate::extensions::API_VERSION,
-            description: "A library on Codeberg — or any self-hosted Forgejo/Gitea forge.".into(),
-            author: "Incipit".into(),
-            capabilities: vec![Capability::Storage {
-                scheme: "codeberg".into(),
-            }],
-            permissions: vec![Permission::Network {
-                hosts: vec!["codeberg.org".into(), "*".into()],
-            }],
-            config: vec![
-                field("owner", "Owner", FieldKind::Text, true, false, None),
-                field("repo", "Repository", FieldKind::Text, true, false, None),
-                field("path", "Directory", FieldKind::Text, false, false, None),
-                field("branch", "Branch", FieldKind::Text, false, false, Some("main")),
-                field("base_url", "Instance URL", FieldKind::Text, false, false, Some("https://codeberg.org")),
-                field("token", "Token", FieldKind::Secret, true, true, Some("env:CODEBERG_TOKEN")),
-            ],
-        },
     ]
 }
 
@@ -234,108 +144,13 @@ pub fn open_storage(uri: &str, config_json: &str) -> Result<Arc<dyn Storage>, Er
             Ok(Arc::new(fs::FsStorage::new(PathBuf::from(path))))
         }
 
-        "s3" => {
-            let bucket = config_str(&config, "bucket").unwrap_or_default();
-            let prefix = config_str(&config, "prefix").unwrap_or_default();
-
-            let target = match (bucket.is_empty(), rest.is_empty()) {
-                (true, _) => rest.to_string(),
-                (false, true) => bucket,
-                (false, false) => format!("{bucket}/{prefix}"),
-            };
-
-            let s3_config = s3::S3Config {
-                region: config_str(&config, "region"),
-                access_key: config_str(&config, "access_key"),
-                secret_key: config_str(&config, "secret_key"),
-                endpoint: config_str(&config, "endpoint"),
-                path_style: config_str(&config, "path_style").map(|v| v == "true"),
-            };
-
-            Ok(Arc::new(s3::S3Storage::from_uri(&target, s3_config)?))
-        }
-
-        "github" | "gh" => {
-            let owner = config_str(&config, "owner");
-            let repo = config_str(&config, "repo");
-            let dir = config_str(&config, "path").unwrap_or_default();
-
-            let target = match (owner, repo) {
-                (Some(o), Some(r)) => {
-                    if dir.is_empty() {
-                        format!("{o}/{r}")
-                    } else {
-                        format!("{o}/{r}/{dir}")
-                    }
-                }
-                _ => rest.to_string(),
-            };
-
-            Ok(Arc::new(github::GitHubStorage::from_uri(
-                &target,
-                github::GitHubConfig {
-                    token: config_str(&config, "token"),
-                    branch: config_str(&config, "branch"),
-                    api_base: config_str(&config, "api_base"),
-                },
-            )?))
-        }
-
-        "gitlab" => {
-            let owner = config_str(&config, "owner");
-            let repo = config_str(&config, "repo");
-            let dir = config_str(&config, "path").unwrap_or_default();
-
-            let target = match (owner, repo) {
-                (Some(o), Some(r)) => {
-                    if dir.is_empty() {
-                        format!("{o}/{r}")
-                    } else {
-                        format!("{o}/{r}/{dir}")
-                    }
-                }
-                _ => rest.to_string(),
-            };
-
-            Ok(Arc::new(gitlab::GitLabStorage::from_uri(
-                &target,
-                gitlab::GitLabConfig {
-                    token: config_str(&config, "token"),
-                    branch: config_str(&config, "branch"),
-                    base_url: config_str(&config, "base_url"),
-                },
-            )?))
-        }
-
-        "codeberg" | "forgejo" | "gitea" => {
-            let owner = config_str(&config, "owner");
-            let repo = config_str(&config, "repo");
-            let dir = config_str(&config, "path").unwrap_or_default();
-
-            let target = match (owner, repo) {
-                (Some(o), Some(r)) => {
-                    if dir.is_empty() {
-                        format!("{o}/{r}")
-                    } else {
-                        format!("{o}/{r}/{dir}")
-                    }
-                }
-                _ => rest.to_string(),
-            };
-
-            Ok(Arc::new(forgejo::ForgejoStorage::from_uri(
-                &target,
-                forgejo::ForgejoConfig {
-                    token: config_str(&config, "token"),
-                    branch: config_str(&config, "branch"),
-                    base_url: config_str(&config, "base_url"),
-                },
-            )?))
-        }
-
-        other => Err(Error::UnknownBackend(other.to_string())),
+        other => match registry::factory_for(other) {
+            Some(factory) => factory(rest, &config),
+            None => Err(Error::UnknownBackend(scheme)),
+        },
     }
 }
+
 
 #[cfg(test)]
 mod tests {
@@ -358,6 +173,14 @@ mod tests {
     }
 
     #[test]
+    fn unregistered_scheme_is_unknown() {
+        assert!(matches!(
+            open_storage("s3://bucket/prefix", "{}"),
+            Err(Error::UnknownBackend(_))
+        ));
+    }
+
+    #[test]
     fn builtins_declare_storage_capabilities() {
         let schemes: Vec<String> = builtin_extensions()
             .iter()
@@ -365,10 +188,10 @@ mod tests {
             .collect();
 
         assert!(schemes.contains(&"fs".to_string()));
-        assert!(schemes.contains(&"s3".to_string()));
-        assert!(schemes.contains(&"github".to_string()));
-        assert!(schemes.contains(&"gitlab".to_string()));
-        assert!(schemes.contains(&"codeberg".to_string()));
         assert!(schemes.contains(&"memory".to_string()));
+
+        // Remote backends are extensions; core declares none of them.
+        assert!(!schemes.contains(&"s3".to_string()));
+        assert!(!schemes.contains(&"github".to_string()));
     }
 }

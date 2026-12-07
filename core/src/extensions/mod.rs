@@ -32,5 +32,29 @@ pub use manifest::{
 pub use registry::{ExtensionRegistry, InstalledExtension};
 pub use signing::{
     BundleSignature, Publisher, SIG_FILE, SignatureScheme, SignatureStatus, SigningKeyPair,
-    TrustStore,
+    TrustStore, canonical_digest, read_dir_files, sign_bundle, verify_bundle,
 };
+
+/// Signature state of an unpacked extension directory. A missing
+/// `extension.sig` is `Unsigned`; a present but unparsable one is `Invalid`.
+pub fn signature_of_dir(dir: &std::path::Path, trust: &signing::TrustStore) -> signing::SignatureStatus {
+    let sig_path = dir.join(signing::SIG_FILE);
+
+    let Ok(raw) = std::fs::read(&sig_path) else {
+        return signing::SignatureStatus::Unsigned;
+    };
+
+    let Ok(signature) = serde_json::from_slice::<signing::BundleSignature>(&raw) else {
+        return signing::SignatureStatus::Invalid {
+            reason: format!("{} is not a valid signature file", signing::SIG_FILE),
+        };
+    };
+
+    let Ok(files) = signing::read_dir_files(dir) else {
+        return signing::SignatureStatus::Invalid {
+            reason: "extension directory is unreadable".into(),
+        };
+    };
+
+    signing::verify_bundle(&files, &signature, &trust.publishers)
+}

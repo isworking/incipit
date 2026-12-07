@@ -957,6 +957,43 @@ dependencies = [
 ]
 
 [[package]]
+name = "incipit-metadata"
+version = "0.1.0"
+dependencies = [
+ "http",
+ "incipit",
+ "serde",
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
+name = "incipit-storage-git"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "http",
+ "incipit",
+ "serde",
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
+name = "incipit-storage-s3"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "http",
+ "incipit",
+ "quick-xml",
+ "serde",
+ "serde_json",
+ "sha256",
+ "ureq",
+]
+
+[[package]]
 name = "indexmap"
 version = "2.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

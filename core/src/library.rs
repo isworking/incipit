@@ -250,6 +250,23 @@ impl Library {
         self.save_book(manifest)
     }
 
+    /// Applies a metadata patch to a book. Fetching metadata is a client or
+    /// extension concern; the library only writes the result it is handed.
+    pub fn apply_metadata_patch(
+        &self,
+        book_id: Uuid,
+        patch: crate::model::patch::BookMetadataPatch,
+        overwrite: bool,
+    ) -> Result<BookManifest, Error> {
+        let mut book = self.get_book(book_id)?;
+
+        patch.apply(&mut book, overwrite);
+
+        self.save_book(book.clone())?;
+
+        Ok(book)
+    }
+
     pub fn delete_book(&self, book_id: Uuid) -> Result<(), Error> {
         let book_dir = PathBuf::from("books").join(book_id.to_string());
 

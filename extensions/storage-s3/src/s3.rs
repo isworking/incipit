@@ -6,13 +6,9 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-use crate::{
-    error::Error,
-    storage::{
-        Storage,
-        sigv4::{SigningParams, amz_date, sign, uri_encode},
-    },
-};
+use incipit::{error::Error, storage::Storage};
+
+use crate::sigv4::{SigningParams, amz_date, sign, uri_encode};
 
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct S3Config {

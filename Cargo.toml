@@ -1,3 +1,9 @@
 [workspace]
 resolver = "2"
-members = ["core", "ffi"]
+members = [
+    "core",
+    "ffi",
+    "extensions/metadata",
+    "extensions/storage-s3",
+    "extensions/storage-git",
+]
