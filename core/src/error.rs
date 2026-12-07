@@ -17,6 +17,18 @@ pub enum Error {
     #[error("library is locked by another process")]
     Locked,
 
+    #[error("unknown storage backend '{0}'")]
+    UnknownBackend(String),
+
+    #[error("configuration error: {0}")]
+    Config(String),
+
+    #[error("extension error: {0}")]
+    Extension(String),
+
+    #[error("http error: {0}")]
+    Http(String),
+
     #[error("unsupported operation for this storage backend")]
     NotSupported,
 

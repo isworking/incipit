@@ -62,4 +62,5 @@ impl AssetRef {
 
 /// Chapter contents, keyed by their package-relative path inside the source
 /// EPUB. Values are the raw chapter documents (XHTML) as imported.
-pub type Contents = BTreeMap<String, Vec<u8>>;
+/// Re-exported so `asset::Contents` keeps working.
+pub use crate::model::contents::Contents;

@@ -36,7 +36,7 @@ mod tests {
 
         assert_eq!(opf.title, "Overlord");
 
-        assert_eq!(opf.author.as_deref(), Some("Kugane Maruyama"));
+        assert_eq!(opf.authors.first().map(|a| a.name.as_str()), Some("Kugane Maruyama"));
 
         assert_eq!(opf.manifest.len(), 2);
 
@@ -44,7 +44,7 @@ mod tests {
         assert_eq!(opf.manifest[0].href, "text/chapter1.xhtml");
         assert_eq!(opf.manifest[0].media_type, "application/xhtml+xml");
 
-        assert_eq!(opf.spine, vec!["chapter1"]);
+        assert_eq!(opf.spine.iter().map(|s| s.idref.as_str()).collect::<Vec<_>>(), vec!["chapter1"]);
     }
 
     #[test]
@@ -67,6 +67,6 @@ mod tests {
 
         assert_eq!(opf.title, "Unnamed Book");
 
-        assert_eq!(opf.author, None);
+        assert!(opf.authors.is_empty());
     }
 }

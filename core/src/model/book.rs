@@ -74,6 +74,9 @@ pub struct BookManifest {
 
     pub identifiers: Vec<Identifier>,
     pub tags: Vec<String>,
+    /// Publisher/subject vocabulary terms, kept distinct from user tags.
+    #[serde(default)]
+    pub subjects: Vec<String>,
     pub description: Option<String>,
 
     pub volumes: Vec<VolumeEntry>,
@@ -109,6 +112,7 @@ impl BookManifest {
 
             identifiers: Vec::new(),
             tags: Vec::new(),
+            subjects: Vec::new(),
             description: None,
 
             volumes: Vec::new(),

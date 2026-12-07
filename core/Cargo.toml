@@ -14,3 +14,14 @@ uuid = { version = "1", features = ["serde", "v4"] }
 sha256 = "1"
 wincode = "0"
 zstd = "0"
+base64 = "0.23.1"
+ureq = { version = "3.6.0", features = ["json"] }
+http = "1.6.0"
+ed25519-dalek = { version = "3.0.0", features = ["rand_core"] }
+getrandom = "0.4.4"
+p256 = { version = "0.14.0", features = ["ecdsa"] }
+ml-dsa = "0.1.2"
+p384 = { version = "0.14.0", features = ["ecdsa"] }
+
+[dev-dependencies]
+zip = "8"

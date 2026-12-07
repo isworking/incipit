@@ -414,7 +414,7 @@ impl Library {
             .join(volume_id.to_string())
             .join("contents.zst");
 
-        let serialized = wincode::serialize(&contents)?;
+        let serialized = crate::model::contents::encode(&contents)?;
         let compressed = zstd::stream::encode_all(Cursor::new(serialized), 3)?;
 
         self.storage.write(file, &compressed)?;
@@ -432,7 +432,7 @@ impl Library {
         let compressed = self.storage.read(file)?;
         let serialized = zstd::stream::decode_all(Cursor::new(compressed))?;
 
-        let contents = wincode::deserialize(&serialized)?;
+        let contents = crate::model::contents::decode(&serialized)?;
 
         Ok(contents)
     }

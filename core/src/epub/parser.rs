@@ -10,7 +10,8 @@ use crate::{
         container::find_opf,
         href::{rel_to_opf, resolve, resolve_no_decode},
         models::{EpubAsset, EpubBook, EpubChapter},
-        opf::{OpfDocument, parse_opf},
+        cfi, opf::{OpfDocument, parse_opf},
+        encryption, smil::{parse_smil, Overlay},
         toc::{parse_ncx, parse_nav, title_map},
     },
     error::Error,
@@ -323,6 +324,40 @@ pub fn parse_epub_with_warnings(
 
     // --- Structure ---------------------------------------------------------
 
+    // --- Media overlays (read-aloud) ---------------------------------------
+
+    let mut overlays: HashMap<String, Overlay> = HashMap::new();
+    let mut media_overlay_ms: u64 = 0;
+
+    for item in opf.manifest.iter() {
+        if item.media_type != "application/smil+xml" {
+            continue;
+        }
+
+        if let Ok(bytes) = read_href(zip, &opf_dir, &item.href) {
+            let overlay = parse_smil(&bytes);
+
+            if overlay.parts > 0 {
+                media_overlay_ms += overlay.duration_ms;
+                overlays.insert(item.id.clone(), overlay);
+            }
+        }
+    }
+
+    // --- Encryption / DRM ---------------------------------------------------
+
+    let encryption = match read_zip_entry(zip, "META-INF/encryption.xml") {
+        Ok(xml) => encryption::parse_encryption(&xml),
+        Err(_) => Default::default(),
+    };
+
+    if encryption.has_drm() {
+        warnings.push(format!(
+            "content is encrypted (DRM): {} resource(s) cannot be read",
+            encryption.drm_paths().len()
+        ));
+    }
+
     let mut chapters: Vec<EpubChapter> = Vec::new();
     let mut assets: Vec<EpubAsset> = Vec::new();
 
@@ -337,19 +372,32 @@ pub fn parse_epub_with_warnings(
 
         chapters = derived_chapters
             .iter()
-            .map(|(path, _)| EpubChapter {
-                title: file_stem(path),
-                href: rel_to_opf(&opf_dir, path),
-                source_href: path.clone(),
+            .enumerate()
+            .map(|(index, (path, _))| {
+                let id = format!("derived-{index}");
+
+                EpubChapter {
+                    title: file_stem(path),
+                    id: id.clone(),
+                    href: rel_to_opf(&opf_dir, path),
+                    source_href: path.clone(),
+                    cfi: cfi::chapter_cfi(index, &id),
+                    linear: true,
+                    properties: Vec::new(),
+                    overlay: None,
+                }
             })
             .collect();
 
         assets = derived_assets
             .into_iter()
-            .map(|(path, media)| EpubAsset {
+            .enumerate()
+            .map(|(index, (path, media))| EpubAsset {
+                id: format!("derived-asset-{index}"),
                 href: rel_to_opf(&opf_dir, &path),
                 source_href: path.clone(),
                 media_type: media,
+                properties: Vec::new(),
             })
             .collect();
     } else {
@@ -360,7 +408,9 @@ pub fn parse_epub_with_warnings(
             .collect();
 
         // Chapters come from the spine so reading order is preserved.
-        for idref in opf.spine.iter() {
+        for (spine_index, spine_item) in opf.spine.iter().enumerate() {
+            let idref = &spine_item.idref;
+
             let Some(item) = by_id.get(idref.as_str()) else {
                 warnings.push(format!("spine references unknown manifest id '{idref}'; skipped"));
                 continue;
@@ -385,8 +435,19 @@ pub fn parse_epub_with_warnings(
 
             chapters.push(EpubChapter {
                 title,
+                id: item.id.clone(),
                 href,
                 source_href: item.href.clone(),
+                cfi: cfi::chapter_cfi(spine_index, idref),
+                linear: spine_item.linear,
+                properties: spine_item.properties.clone(),
+                overlay: spine_item
+                    .media_overlay
+                    .as_deref()
+                    .or(item.media_overlay.as_deref())
+                    .or(item.media_overlay.as_deref())
+                    .and_then(|id| overlays.get(id))
+                    .cloned(),
             });
         }
 
@@ -415,8 +476,17 @@ pub fn parse_epub_with_warnings(
 
                 chapters.push(EpubChapter {
                     title,
+                    id: item.id.clone(),
                     href: rel_to_opf(&opf_dir, &package_path),
                     source_href: item.href.clone(),
+                    cfi: cfi::chapter_cfi(chapters.len(), &item.id),
+                    linear: true,
+                    properties: Vec::new(),
+                    overlay: item
+                        .media_overlay
+                        .as_deref()
+                        .and_then(|id| overlays.get(id))
+                        .cloned(),
                 });
             }
         }
@@ -429,9 +499,11 @@ pub fn parse_epub_with_warnings(
             let package_path = resolve(&opf_dir, &item.href);
 
             assets.push(EpubAsset {
+                id: item.id.clone(),
                 href: rel_to_opf(&opf_dir, &package_path),
                 source_href: item.href.clone(),
                 media_type: item.media_type.clone(),
+                properties: item.property_list(),
             });
         }
     }
@@ -446,20 +518,43 @@ pub fn parse_epub_with_warnings(
         opf.title.clone()
     };
 
+    let guide = opf
+        .guide
+        .iter()
+        .map(|reference| {
+            let package_path = resolve(&opf_dir, &reference.href);
+
+            (reference.kind.clone(), rel_to_opf(&opf_dir, &package_path))
+        })
+        .collect();
+
+    let author = opf.authors.first().map(|a| a.name.clone());
+
     Ok((
         EpubBook {
             opf_path,
             title,
-            author: opf.author.clone(),
+            title_sort: opf.title_sort.clone(),
+            author,
+            authors: opf.authors.clone(),
             description: opf.description.clone(),
             language: opf.language.clone(),
             publisher: opf.publisher.clone(),
             published: opf.published.clone(),
+            modified: opf.modified.clone(),
+            rights: opf.rights.clone(),
+            subjects: opf.subjects.clone(),
             series: opf.series.clone(),
             identifiers: opf.identifiers.clone(),
             cover_image: opf.cover_image.as_ref().map(|h| rel_to_opf(&opf_dir, &resolve(&opf_dir, h))),
             chapters,
             assets,
+            guide,
+            rendition: opf.rendition.clone(),
+            accessibility: opf.accessibility.clone(),
+            drm: encryption.has_drm(),
+            encryption,
+            media_overlay_ms: (media_overlay_ms > 0).then_some(media_overlay_ms),
         },
         warnings,
     ))
@@ -480,9 +575,8 @@ pub fn parse_epub(zip: &mut ZipArchive<File>) -> Result<EpubBook, Error> {
 
 /// Imports an EPUB file into an `ImportBundle`, ready for `Library::import`.
 ///
-/// Fault-tolerant by design: damaged metadata, missing entries and broken
-/// navigation are salvaged wherever possible and reported as warnings
-/// instead of failing the import.
+/// Damaged metadata, missing entries and broken navigation are salvaged
+/// wherever possible and reported as warnings instead of failing the import.
 pub fn import_epub(epub_path: impl AsRef<Path>) -> Result<ImportBundle, Error> {
     let path = epub_path.as_ref();
     let source_name = path
