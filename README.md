@@ -1,4 +1,4 @@
-# Athenaeum (`incipit`)
+# Incipit
 
 Incipit is an ebook library storage format: the content-addressed,
 metadata-rich library layer that EPUB lacks, with none of the decades of
