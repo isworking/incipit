@@ -84,6 +84,36 @@ pub struct ExportResult {
     pub files: Vec<String>,
 }
 
+#[derive(uniffi::Record, Clone, Debug)]
+pub struct ExtensionRecord {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub description: String,
+    /// Bundled with this build rather than installed by the user.
+    pub builtin: bool,
+    pub enabled: bool,
+    /// Storage URI schemes this extension provides, e.g. ["s3"].
+    pub schemes: Vec<String>,
+    /// "unsigned", "signed by <publisher>" or "invalid signature: <reason>".
+    pub signature: String,
+}
+
+impl From<&incipit::extensions::InstalledExtension> for ExtensionRecord {
+    fn from(e: &incipit::extensions::InstalledExtension) -> Self {
+        ExtensionRecord {
+            id: e.manifest.id.clone(),
+            name: e.manifest.name.clone(),
+            version: e.manifest.version.clone(),
+            description: e.manifest.description.clone(),
+            builtin: e.builtin,
+            enabled: e.enabled,
+            schemes: e.manifest.storage_schemes(),
+            signature: String::new(),
+        }
+    }
+}
+
 // -- Errors ------------------------------------------------------------------
 
 #[derive(Debug, thiserror::Error, uniffi::Error)]
@@ -249,6 +279,174 @@ impl IncipitLibrary {
         }
 
         Ok(ExportResult { files })
+    }
+}
+
+#[uniffi::export]
+impl IncipitLibrary {
+    /// Opens a library at any registered storage location, e.g.
+    /// `fs:///Users/me/Books` or `s3://bucket/prefix` with its config JSON.
+    #[uniffi::constructor]
+    pub fn open_location(uri: String, config_json: String) -> Result<Arc<Self>, FfiError> {
+        let storage = incipit::storage::open_storage(&uri, &config_json)?;
+
+        Ok(Arc::new(IncipitLibrary {
+            library: Library::open(storage)?,
+        }))
+    }
+
+    /// Volumes of a book as JSON (VolumeEntry array).
+    pub fn volumes(&self, book_id: String) -> Result<String, FfiError> {
+        let volumes = self.library.list_volumes(parse_id(&book_id)?)?;
+
+        Ok(serde_json::to_string(&volumes)?)
+    }
+
+    /// One volume manifest as JSON.
+    pub fn volume(&self, book_id: String, volume_id: String) -> Result<String, FfiError> {
+        let volume = self
+            .library
+            .get_volume(parse_id(&book_id)?, parse_id(&volume_id)?)?;
+
+        Ok(serde_json::to_string(&volume)?)
+    }
+
+    /// One chapter's raw bytes (XHTML, CSS, image, font…), addressed by the
+    /// volume-relative path from the volume manifest.
+    pub fn chapter_content(
+        &self,
+        book_id: String,
+        volume_id: String,
+        path: String,
+    ) -> Result<Vec<u8>, FfiError> {
+        let contents = self
+            .library
+            .get_contents(parse_id(&book_id)?, parse_id(&volume_id)?)?;
+
+        contents
+            .get(&path)
+            .cloned()
+            .ok_or_else(|| FfiError::NotFound(path))
+    }
+
+    /// A chapter as styled text blocks (JSON), for clients that render books
+    /// natively instead of embedding a browser.
+    pub fn chapter_blocks(
+        &self,
+        book_id: String,
+        volume_id: String,
+        path: String,
+    ) -> Result<String, FfiError> {
+        let contents = self
+            .library
+            .get_contents(parse_id(&book_id)?, parse_id(&volume_id)?)?;
+
+        let bytes = contents
+            .get(&path)
+            .ok_or_else(|| FfiError::NotFound(path.clone()))?;
+
+        Ok(serde_json::to_string(&incipit::epub::text::to_blocks(bytes))?)
+    }
+
+    /// Raw bytes of a content-addressed object (cover art, fonts, images).
+    pub fn object(&self, digest_hex: String) -> Result<Vec<u8>, FfiError> {
+        let digest: incipit::digest::Digest = digest_hex.parse()?;
+
+        Ok(self.library.get_object(&digest)?)
+    }
+
+    /// Cover image bytes for a book, taken from its first volume.
+    pub fn cover(&self, book_id: String) -> Result<Option<Vec<u8>>, FfiError> {
+        let book_id = parse_id(&book_id)?;
+
+        for entry in self.library.list_volumes(book_id)? {
+            let volume = self.library.get_volume(book_id, entry.id)?;
+
+            if let Some(cover) = volume.cover_image_ref
+                && let Ok(bytes) = self.library.get_object(&cover.digest) {
+                    return Ok(Some(bytes));
+                }
+        }
+
+        Ok(None)
+    }
+
+    /// Applies a metadata patch (JSON) to a book and returns the updated
+    /// manifest JSON. Fetching metadata is a client concern; this only writes
+    /// what the client decided.
+    pub fn apply_metadata_patch(
+        &self,
+        book_id: String,
+        patch_json: String,
+        overwrite: bool,
+    ) -> Result<String, FfiError> {
+        let patch: incipit::model::patch::BookMetadataPatch = serde_json::from_str(&patch_json)
+            .map_err(|e| FfiError::Invalid(format!("patch JSON: {e}")))?;
+
+        let book = self
+            .library
+            .apply_metadata_patch(parse_id(&book_id)?, patch, overwrite)?;
+
+        Ok(serde_json::to_string(&book)?)
+    }
+
+    /// Installs every enabled extension this build knows about and returns
+    /// the registry. Call after linking extension crates in the host.
+    pub fn extensions(&self) -> Result<Vec<ExtensionRecord>, FfiError> {
+        let registry = incipit::extensions::ExtensionRegistry::load_default()?
+            .with_default_trust();
+
+        let mut records = Vec::new();
+
+        for entry in registry.all() {
+            let mut record = ExtensionRecord::from(entry);
+
+            record.signature = registry.signature_status(&record.id).describe();
+
+            records.push(record);
+        }
+
+        Ok(records)
+    }
+
+    /// Installs an extension from a zip bundle. Signature policy is enforced
+    /// when the registry requires it.
+    pub fn install_extension(&self, zip_path: String) -> Result<ExtensionRecord, FfiError> {
+        let mut registry = incipit::extensions::ExtensionRegistry::load_default()?
+            .with_default_trust();
+
+        let manifest = registry.install_zip(std::path::Path::new(&zip_path))?;
+
+        let entry = registry
+            .get(&manifest.id)
+            .ok_or_else(|| FfiError::NotFound(manifest.id.clone()))?;
+
+        let mut record = ExtensionRecord::from(entry);
+
+        record.signature = registry.signature_status(&record.id).describe();
+
+        Ok(record)
+    }
+
+    pub fn uninstall_extension(&self, id: String) -> Result<(), FfiError> {
+        let mut registry = incipit::extensions::ExtensionRegistry::load_default()?;
+
+        registry.uninstall(&id)?;
+
+        Ok(())
+    }
+
+    pub fn set_extension_enabled(&self, id: String, enabled: bool) -> Result<(), FfiError> {
+        let mut registry = incipit::extensions::ExtensionRegistry::load_default()?;
+
+        registry.set_enabled(&id, enabled)?;
+
+        Ok(())
+    }
+
+    /// Storage schemes this build can mount.
+    pub fn storage_schemes(&self) -> Vec<String> {
+        incipit::storage::registered_schemes()
     }
 }
 
