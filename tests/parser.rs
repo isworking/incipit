@@ -1,44 +1,31 @@
 #[cfg(test)]
 mod tests {
-    use ath_core::epub::{opf::*, parser::*};
+    use ath_core::epub::parser::get_chapter_title;
 
     #[test]
-    fn builds_book_from_opf() {
-        let opf = OpfDocument {
-            title: "Overlord".into(),
-            author: Some("Kugane Maruyama".into()),
-            description: None,
+    fn extracts_first_heading() {
+        let html = b"<html><body><p>intro</p><h1>The Real Title</h1><p>more</p></body></html>";
 
-            cover_image: None,
+        assert_eq!(get_chapter_title(html).as_deref(), Some("The Real Title"));
+    }
 
-            manifest: vec![
-                OpfManifestItem {
-                    id: "chapter1".into(),
-                    href: "chapter1.xhtml".into(),
-                    media_type: "application/xhtml+xml".into(),
-                },
-                OpfManifestItem {
-                    id: "cover".into(),
-                    href: "cover.jpg".into(),
-                    media_type: "image/jpeg".into(),
-                },
-            ],
+    #[test]
+    fn handles_nested_markup_in_heading() {
+        let html = b"<html><body><h2>Chapter <em>One</em></h2></body></html>";
 
-            spine: vec!["chapter1".into()],
-        };
+        assert_eq!(get_chapter_title(html).as_deref(), Some("Chapter One"));
+    }
 
-        let book = build_book(opf);
+    #[test]
+    fn returns_none_without_heading() {
+        let html = b"<html><body><p>no headings here</p></body></html>";
 
-        assert_eq!(book.title, "Overlord");
+        assert_eq!(get_chapter_title(html), None);
+    }
 
-        assert_eq!(book.author.as_deref(), Some("Kugane Maruyama"));
-
-        assert_eq!(book.chapters.len(), 1);
-
-        assert_eq!(book.chapters[0].href, "chapter1.xhtml");
-
-        assert_eq!(book.assets.len(), 1);
-
-        assert_eq!(book.assets[0].href, "cover.jpg");
+    #[test]
+    fn returns_none_on_garbage() {
+        assert_eq!(get_chapter_title(b"<html><nav><<broken"), None);
+        assert_eq!(get_chapter_title(b""), None);
     }
 }

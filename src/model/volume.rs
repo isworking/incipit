@@ -1,6 +1,7 @@
-use crate::model::asset::AssetRef;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+
+use crate::model::asset::AssetRef;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct VolumeManifest {
@@ -46,6 +47,8 @@ pub struct ChapterEntry {
 
     pub title: String,
 
+    /// Path of the chapter document, relative to the volume root
+    /// (the OPF's directory in an imported EPUB).
     pub href: String,
 }
 
